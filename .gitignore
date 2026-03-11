@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# local env
+.env
+.env.local
+
+# build output
+/dist/
+/apps/tts-qimo/tts-qimo
+/apps/tts-proxy/tts-proxy
+/apps/tts-proxy/server_stats.json
+
+# Go
+bin/
+coverage.out
+*.test
+
+# editors
+.idea/
+.vscode/

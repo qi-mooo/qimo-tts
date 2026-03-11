@@ -1,0 +1,12 @@
+services:
+  tts-qimo:
+    container_name: "tts-qimo"
+    build:
+      context: ./apps/tts-qimo
+      dockerfile: Dockerfile
+    image: "tts-qimo:latest"
+    restart: always
+    env_file:
+      - ./.env
+    ports:
+      - "5111:5000/tcp"

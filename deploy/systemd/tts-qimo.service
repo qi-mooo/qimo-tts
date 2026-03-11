@@ -1,0 +1,17 @@
+[Unit]
+Description=TTS Qimo Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tts-qimo
+Environment=PORT=5111
+EnvironmentFile=-/etc/default/tts-qimo
+ExecStart=/usr/local/bin/tts-qimo
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

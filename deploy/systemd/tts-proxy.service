@@ -1,0 +1,15 @@
+[Unit]
+Description=TTS Qimo Proxy Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/tts-proxy
+ExecStart=/usr/local/bin/tts-proxy -addr :8080 -config /opt/tts-proxy/config.json
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

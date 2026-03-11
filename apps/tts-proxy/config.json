@@ -1,0 +1,24 @@
+{
+    "backends": [
+        "64.118.140.14:5111",
+        "64.118.152.23:5111",
+        "64.118.144.118:5111",
+        "64.118.128.75:5111"
+    ],
+    "timeout": 10,
+    "user_agent": "Legado-TTS-Proxy/1.0",
+    "stats_file": "server_stats.json",
+    "weight_decay": 0.9,
+    "initial_weight": 1.0,
+    "success_bonus": 0.1,
+    "failure_penalty": 0.3,
+    "cache_enabled": true,
+    "redis_host": "127.0.0.1",
+    "redis_port": 6379,
+    "redis_password": "",
+    "redis_database": 0,
+    "cache_prefix": "tts:",
+    "cache_ttl": 86400,
+    "cache_cleanup_interval": 3600,
+    "max_cache_size": 104857600
+}
