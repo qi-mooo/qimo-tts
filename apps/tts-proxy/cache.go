@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -68,6 +69,28 @@ func (ac *AudioCache) getCacheKey(text, speed, format, voice string) string {
 	return fmt.Sprintf("%s%x", ac.config.CachePrefix, hash)
 }
 
+func isCachedAudioValid(cached CachedAudio) bool {
+	if len(cached.Audio) == 0 {
+		return false
+	}
+	if cached.Size > 0 && cached.Size != len(cached.Audio) {
+		return false
+	}
+	if strings.TrimSpace(cached.Hash) == "" {
+		return false
+	}
+
+	algorithm := strings.TrimSpace(cached.HashAlg)
+	if algorithm == "" {
+		algorithm = audioHashAlgorithm
+	}
+	if !strings.EqualFold(algorithm, audioHashAlgorithm) {
+		return false
+	}
+
+	return strings.EqualFold(cached.Hash, computeAudioHash(cached.Audio))
+}
+
 func (ac *AudioCache) Get(text, speed, format, voice string) *CachedAudio {
 	if !ac.IsEnabled() {
 		return nil
@@ -89,6 +112,11 @@ func (ac *AudioCache) Get(text, speed, format, voice string) *CachedAudio {
 	if err := json.Unmarshal(data, &cached); err != nil {
 		log.Printf("反序列化缓存失败: %v", err)
 		// 删除损坏的缓存
+		ac.client.Del(ctx, key)
+		return nil
+	}
+	if !isCachedAudioValid(cached) {
+		log.Printf("检测到损坏缓存，已删除: %s", key)
 		ac.client.Del(ctx, key)
 		return nil
 	}
@@ -114,6 +142,8 @@ func (ac *AudioCache) Set(text, speed, format, voice string, audioData []byte, c
 		Created:     time.Now().Unix(),
 		Format:      format,
 		Voice:       voice,
+		Hash:        computeAudioHash(audioData),
+		HashAlg:     audioHashAlgorithm,
 	}
 
 	data, err := json.Marshal(cached)
@@ -155,7 +185,7 @@ func (ac *AudioCache) GetCacheStats() CacheStats {
 			continue
 		}
 		var cached CachedAudio
-		if err := json.Unmarshal(data, &cached); err == nil {
+		if err := json.Unmarshal(data, &cached); err == nil && isCachedAudioValid(cached) {
 			totalSize += int64(cached.Size)
 		}
 	}
@@ -215,7 +245,7 @@ func (ac *AudioCache) CleanCorruptedCache() int {
 			continue
 		}
 		var cached CachedAudio
-		if err := json.Unmarshal(data, &cached); err != nil || len(cached.Audio) == 0 {
+		if err := json.Unmarshal(data, &cached); err != nil || !isCachedAudioValid(cached) {
 			ac.client.Del(ctx, key)
 			deleted++
 		}
@@ -266,10 +296,12 @@ func (ac *AudioCache) performCleanup() {
 			continue
 		}
 		var cached CachedAudio
-		if err := json.Unmarshal(data, &cached); err == nil && cached.Size > 0 {
+		if err := json.Unmarshal(data, &cached); err == nil && isCachedAudioValid(cached) {
 			totalSize += int64(cached.Size)
 			infos = append(infos, keyInfo{key, cached.Size, cached.Created})
+			continue
 		}
+		ac.client.Del(ctx, key)
 	}
 
 	maxSize := ac.config.MaxCacheSize

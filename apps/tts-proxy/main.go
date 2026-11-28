@@ -20,6 +20,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("加载配置失败: %v", err)
 	}
+	if err := ensureFFmpegAvailable(cfg.FFmpegPath); err != nil {
+		log.Fatalf("FFmpeg 不可用: %v", err)
+	}
 
 	log.Printf("🎵 TTS 代理服务 (Go 版本) 启动中...")
 	log.Printf("📦 后端服务器: %d 个", len(cfg.Backends))
@@ -32,6 +35,7 @@ func main() {
 		}
 		return "已禁用"
 	}(), fmt.Sprintf("%s:%d", cfg.RedisHost, cfg.RedisPort))
+	log.Printf("🎬 FFmpeg: %s", cfg.FFmpegPath)
 	log.Printf("⏱️  请求超时: %d 秒", cfg.Timeout)
 	log.Printf("📊 统计文件: %s", cfg.StatsFile)
 

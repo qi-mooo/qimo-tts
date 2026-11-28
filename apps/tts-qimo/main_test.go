@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"net/http/httptest"
+	"testing"
+)
 
 func TestSplitSpeechSegments(t *testing.T) {
 	segments := splitSpeechSegments("旁白“对话”结尾。")
@@ -49,11 +52,36 @@ func TestSpeedToRate(t *testing.T) {
 	}
 }
 
+func TestParseSpeedRejectsNonFiniteValues(t *testing.T) {
+	for _, raw := range []string{"NaN", "+Inf", "-Inf"} {
+		if _, err := parseSpeed(raw); err == nil {
+			t.Fatalf("parseSpeed(%q) accepted a non-finite value", raw)
+		}
+	}
+}
+
 func TestNormalizedFormat(t *testing.T) {
 	if got := normalizedFormat(""); got != "wav" {
 		t.Fatalf("normalizedFormat(\"\") = %q, want %q", got, "wav")
 	}
 	if got := normalizedFormat("MP3"); got != "mp3" {
 		t.Fatalf("normalizedFormat(\"MP3\") = %q, want %q", got, "mp3")
+	}
+}
+
+func TestWriteAudioAddsHashHeaders(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	body := []byte("audio-bytes")
+
+	writeAudio(recorder, "mp3", body)
+
+	if got := recorder.Header().Get(audioHashAlgorithmHeader); got != audioHashAlgorithm {
+		t.Fatalf("audio hash algorithm = %q, want %q", got, audioHashAlgorithm)
+	}
+	if got := recorder.Header().Get(audioHashHeader); got != audioHash(body) {
+		t.Fatalf("audio hash = %q, want %q", got, audioHash(body))
+	}
+	if got := recorder.Header().Get("Content-Length"); got != "11" {
+		t.Fatalf("content length = %q, want %q", got, "11")
 	}
 }

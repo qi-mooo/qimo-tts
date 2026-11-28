@@ -6,8 +6,6 @@ import (
 	"log"
 	"math"
 	"math/rand"
-	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"sync"
@@ -34,6 +32,7 @@ type Config struct {
 	CacheTTL             int      `json:"cache_ttl"`
 	CacheCleanupInterval int      `json:"cache_cleanup_interval"`
 	MaxCacheSize         int64    `json:"max_cache_size"`
+	FFmpegPath           string   `json:"ffmpeg_path"`
 }
 
 func DefaultConfig() *Config {
@@ -60,6 +59,7 @@ func DefaultConfig() *Config {
 		CacheTTL:             86400,
 		CacheCleanupInterval: 3600,
 		MaxCacheSize:         100 * 1024 * 1024,
+		FFmpegPath:           "ffmpeg",
 	}
 }
 
@@ -119,15 +119,17 @@ func (lb *LoadBalancer) loadStats() {
 		return
 	}
 
-	// 确保所有已配置的后端都存在于统计中
+	// 只保留已配置的后端，丢弃配置中已移除的旧统计
+	lb.stats = make(map[string]*ServerStat, len(lb.config.Backends))
 	for _, backend := range lb.config.Backends {
-		if _, ok := stats[backend]; !ok {
-			stats[backend] = &ServerStat{
+		if stat, ok := stats[backend]; ok && stat != nil {
+			lb.stats[backend] = stat
+		} else {
+			lb.stats[backend] = &ServerStat{
 				Weight: lb.config.InitialWeight,
 			}
 		}
 	}
-	lb.stats = stats
 }
 
 func (lb *LoadBalancer) initStats() {
@@ -341,6 +343,8 @@ type CachedAudio struct {
 	Created     int64  `json:"created"`
 	Format      string `json:"format"`
 	Voice       string `json:"voice"`
+	Hash        string `json:"hash"`
+	HashAlg     string `json:"hash_algorithm"`
 }
 
 type CacheStats struct {
@@ -408,71 +412,17 @@ type ServerResult struct {
 }
 
 func tryServer(server, text, speed, format, voice string, cfg *Config) ServerResult {
-	query := url.Values{}
-	query.Set("text", text)
-	query.Set("speed", speed)
-	if voice != "" {
-		query.Set("all", voice)
-	}
-	if format != "" {
-		query.Set("format", format)
-	}
-
-	requestURL := fmt.Sprintf("http://%s/api?%s", server, query.Encode())
-
-	client := &http.Client{
-		Timeout: time.Duration(cfg.Timeout) * time.Second,
-	}
-
-	req, err := http.NewRequest("GET", requestURL, nil)
-	if err != nil {
-		return ServerResult{Success: false, Error: "创建请求失败: " + err.Error()}
-	}
-	req.Header.Set("User-Agent", cfg.UserAgent)
-
 	start := time.Now()
-	resp, err := client.Do(req)
+	buf, contentType, err := buildAudioFromServer(server, text, speed, format, voice, cfg)
 	responseTime := float64(time.Since(start).Milliseconds())
-
 	if err != nil {
 		return ServerResult{
 			Success:      false,
-			Error:        "连接错误: " + err.Error(),
-			ResponseTime: responseTime,
-		}
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return ServerResult{
-			Success:      false,
-			Error:        fmt.Sprintf("HTTP %d", resp.StatusCode),
+			Error:        err.Error(),
 			ResponseTime: responseTime,
 		}
 	}
 
-	// 读取响应体
-	buf := make([]byte, 0, 1024*1024)
-	tmp := make([]byte, 32*1024)
-	for {
-		n, readErr := resp.Body.Read(tmp)
-		if n > 0 {
-			buf = append(buf, tmp[:n]...)
-		}
-		if readErr != nil {
-			break
-		}
-	}
-
-	if len(buf) == 0 {
-		return ServerResult{
-			Success:      false,
-			Error:        "响应为空",
-			ResponseTime: responseTime,
-		}
-	}
-
-	contentType := resp.Header.Get("Content-Type")
 	return ServerResult{
 		Success:      true,
 		Data:         buf,

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 
@@ -15,6 +17,12 @@ var formatMIMETypes = map[string]string{
 	"mp3": "audio/mpeg",
 	"wav": "audio/wav",
 }
+
+const (
+	audioHashHeader          = "X-Audio-SHA256"
+	audioHashAlgorithmHeader = "X-Audio-Hash-Algorithm"
+	audioHashAlgorithm       = "sha256"
+)
 
 func validateFormat(format string) error {
 	if _, ok := formatMIMETypes[format]; !ok {
@@ -163,4 +171,9 @@ func (m *memoryWriteSeeker) Seek(offset int64, whence int) (int64, error) {
 
 func (m *memoryWriteSeeker) Bytes() []byte {
 	return append([]byte(nil), m.buf...)
+}
+
+func audioHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }

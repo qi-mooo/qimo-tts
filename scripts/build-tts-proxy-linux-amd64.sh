@@ -8,6 +8,12 @@ DIST_DIR="${REPO_DIR}/dist/tts-proxy"
 
 mkdir -p "${DIST_DIR}"
 
+if command -v npm >/dev/null 2>&1; then
+  (cd "${APP_DIR}/web" && npm ci && npm run build)
+else
+  echo "npm 不可用，使用仓库中已构建的 Web 页面。"
+fi
+
 cd "${APP_DIR}"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${DIST_DIR}/tts-proxy-linux-amd64" .
 

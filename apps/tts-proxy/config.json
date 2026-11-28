@@ -20,5 +20,6 @@
     "cache_prefix": "tts:",
     "cache_ttl": 86400,
     "cache_cleanup_interval": 3600,
-    "max_cache_size": 104857600
+    "max_cache_size": 104857600,
+    "ffmpeg_path": "ffmpeg"
 }

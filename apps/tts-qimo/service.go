@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -213,6 +214,7 @@ func newServer(cfg config) *server {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", s.handleAPI)
+	mux.HandleFunc("/segment", s.handleSegment)
 	mux.HandleFunc("/audio", s.handleAudio)
 	mux.HandleFunc("/voices", s.handleVoices)
 	mux.HandleFunc("/test", s.handleTest)
@@ -299,6 +301,71 @@ func (s *server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
 			"error":  "Internal server error",
+			"detail": err.Error(),
+		})
+		return
+	}
+
+	writeAudio(w, audioFormat, responseBody)
+}
+
+func (s *server) handleSegment(w http.ResponseWriter, r *http.Request) {
+	text := r.URL.Query().Get("text")
+	if text == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing 'text' parameter"})
+		return
+	}
+
+	audioFormat := normalizedFormat(r.URL.Query().Get("format"))
+	if err := validateFormat(audioFormat); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	if strings.TrimSpace(text) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Empty text after decoding"})
+		return
+	}
+
+	if !hasSynthesizableContent(text) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "Text contains only symbols, cannot synthesize",
+			"text":  text,
+		})
+		return
+	}
+
+	speed, err := parseSpeed(r.URL.Query().Get("speed"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	voice := resolveSingleVoice(
+		r.URL.Query().Get("voice"),
+		r.URL.Query().Get("all"),
+		r.URL.Query().Get("narr"),
+		r.URL.Query().Get("dlg"),
+	)
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.ReceiveTimeout+10*time.Second)
+	defer cancel()
+
+	audioSegment, err := s.tts.Synthesize(ctx, text, voice, speed)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error":  "Segment synthesis failed",
+			"detail": err.Error(),
+		})
+		return
+	}
+
+	s.cache.Add(audioSegment)
+
+	responseBody, err := renderAudio(audioFormat, [][]byte{audioSegment})
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{
+			"error":  "Segment synthesis failed",
 			"detail": err.Error(),
 		})
 		return
@@ -440,6 +507,15 @@ func resolveVoice(tag string, voices requestVoices) string {
 	}
 }
 
+func resolveSingleVoice(candidates ...string) string {
+	for _, candidate := range candidates {
+		if strings.TrimSpace(candidate) != "" {
+			return candidate
+		}
+	}
+	return defaultNarrationVoice
+}
+
 func parseSpeed(raw string) (float64, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" {
@@ -452,6 +528,9 @@ func parseSpeed(raw string) (float64, error) {
 	}
 	if parsed <= 0 {
 		return 0, fmt.Errorf("speed must be greater than 0")
+	}
+	if math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return 0, fmt.Errorf("speed must be finite")
 	}
 
 	return parsed, nil
@@ -521,6 +600,9 @@ func hasSynthesizableContent(text string) bool {
 
 func writeAudio(w http.ResponseWriter, format string, body []byte) {
 	w.Header().Set("Content-Type", formatMIMETypes[format])
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Header().Set(audioHashAlgorithmHeader, audioHashAlgorithm)
+	w.Header().Set(audioHashHeader, audioHash(body))
 	w.Header().Set("X-Audio-Duration", "0")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)

@@ -1,0 +1,2 @@
+# Keep generated embedded assets out of GitHub's default source diffs.
+apps/tts-proxy/web/dist/** linguist-generated=true -whitespace

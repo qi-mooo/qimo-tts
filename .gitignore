@@ -20,3 +20,9 @@ coverage.out
 # editors
 .idea/
 .vscode/
+
+# Web development (the embedded web/dist bundle is checked in)
+node_modules/
+*.tsbuildinfo
+playwright-report/
+test-results/
